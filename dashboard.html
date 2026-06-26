@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Production Monitor — AI Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #060910;
+    --bg2:       #0c1118;
+    --bg3:       #131b26;
+    --border:    #1e2d3d;
+    --accent:    #00d4ff;
+    --accent2:   #00ff9d;
+    --warn:      #ffb800;
+    --danger:    #ff4560;
+    --purple:    #9b6dff;
+    --text:      #e2eaf4;
+    --muted:     #4a6280;
+    --mono:      'Space Mono', monospace;
+    --sans:      'DM Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; overflow-x: hidden; }
+  body::before { content: ''; position: fixed; inset: 0; background-image: linear-gradient(rgba(0,212,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0,212,255,.03) 1px, transparent 1px); background-size: 40px 40px; pointer-events: none; z-index: 0; }
+  header { position: sticky; top: 0; z-index: 100; background: rgba(6,9,16,.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); padding: 0 2rem; display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--accent); letter-spacing: .08em; }
+  .logo-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 10px var(--accent2); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(.8)} }
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  .live-badge { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--accent2); letter-spacing: .15em; border: 1px solid var(--accent2); padding: 3px 10px; border-radius: 2px; box-shadow: 0 0 12px rgba(0,255,157,.2); animation: flicker 3s infinite; }
+  @keyframes flicker { 0%,98%,100%{opacity:1} 99%{opacity:.6} }
+  .port-tag { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  main { position: relative; z-index: 1; padding: 2rem; max-width: 1400px; margin: 0 auto; }
+  .section-label { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .2em; text-transform: uppercase; margin-bottom: 1rem; display: flex; align-items: center; gap: 8px; }
+  .section-label::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 2rem; }
+  .kpi { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 1.25rem 1rem; position: relative; overflow: hidden; transition: border-color .2s, transform .2s; }
+  .kpi:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .kpi::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+  .kpi.blue::before  { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .kpi.green::before { background: var(--accent2); box-shadow: 0 0 12px var(--accent2); }
+  .kpi.red::before   { background: var(--danger); box-shadow: 0 0 12px var(--danger); }
+  .kpi.warn::before  { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+  .kpi.purple::before{ background: var(--purple); box-shadow: 0 0 12px var(--purple); }
+  .kpi-label { font-size: 10px; font-family: var(--mono); color: var(--muted); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 8px; }
+  .kpi-value { font-family: var(--mono); font-size: 28px; font-weight: 700; line-height: 1; }
+  .kpi-value.blue { color: var(--accent); } .kpi-value.green { color: var(--accent2); } .kpi-value.red { color: var(--danger); } .kpi-value.warn { color: var(--warn); } .kpi-value.purple { color: var(--purple); }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .two-col { display: grid; grid-template-columns: 1fr 380px; gap: 16px; margin-bottom: 2rem; }
+  .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  .panel-head { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .panel-title { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--text); letter-spacing: .1em; text-transform: uppercase; }
+  .panel-body { padding: 16px; }
+  .alerts-table { width: 100%; border-collapse: collapse; }
+  .alerts-table th { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  .alerts-table td { padding: 10px 10px; font-size: 12px; border-bottom: 1px solid rgba(30,45,61,.5); vertical-align: middle; }
+  .alerts-table tr:hover td { background: rgba(0,212,255,.03); }
+  .alerts-table tr:last-child td { border-bottom: none; }
+  .sev-badge { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 2px; letter-spacing: .08em; }
+  .sev-CRITICAL { background: rgba(255,69,96,.15); color: var(--danger); border: 1px solid rgba(255,69,96,.3); }
+  .sev-HIGH     { background: rgba(255,184,0,.12); color: var(--warn);   border: 1px solid rgba(255,184,0,.3); }
+  .sev-MEDIUM   { background: rgba(155,109,255,.12); color: var(--purple); border: 1px solid rgba(155,109,255,.3); }
+  .sev-LOW      { background: rgba(0,255,157,.08); color: var(--accent2); border: 1px solid rgba(0,255,157,.2); }
+  .resolve-btn { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 2px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; transition: border-color .15s, color .15s; }
+  .resolve-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+  .donut-wrap { display: flex; flex-direction: column; align-items: center; padding: 8px 0; }
+  .donut-svg { width: 140px; height: 140px; }
+  .sev-list { width: 100%; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sev-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+  .sev-bar-bg { flex: 1; height: 4px; background: var(--border); border-radius: 2px; margin: 0 10px; overflow: hidden; }
+  .sev-bar-fill { height: 100%; border-radius: 2px; transition: width .8s cubic-bezier(.4,0,.2,1); }
+  .log-stream { font-family: var(--mono); font-size: 11px; line-height: 1.8; max-height: 220px; overflow-y: auto; color: var(--muted); }
+  .log-stream::-webkit-scrollbar { width: 4px; } .log-stream::-webkit-scrollbar-track { background: var(--bg); } .log-stream::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-line { padding: 2px 0; border-bottom: 1px solid rgba(30,45,61,.3); animation: slideIn .3s ease; }
+  @keyframes slideIn { from { opacity:0; transform: translateX(-8px); } to { opacity:1; transform: none; } }
+  .log-ok { color: #2a6e4a; } .log-warn { color: var(--warn); } .log-error { color: var(--danger); }
+  .log-time { color: var(--muted); margin-right: 8px; }
+  .ingest-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+  .field input { background: var(--bg3); border: 1px solid var(--border); border-radius: 3px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; color: var(--text); transition: border-color .15s; outline: none; }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(0,212,255,.1); }
+  .send-btn { grid-column: 1/-1; background: transparent; border: 1px solid var(--accent); color: var(--accent); font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 10px; border-radius: 3px; cursor: pointer; transition: background .15s, box-shadow .15s; }
+  .send-btn:hover { background: rgba(0,212,255,.08); box-shadow: 0 0 20px rgba(0,212,255,.2); }
+  .send-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .result-pill { grid-column: 1/-1; padding: 10px 14px; border-radius: 3px; font-family: var(--mono); font-size: 12px; display: none; }
+  .result-pill.show { display: block; }
+  .result-pill.ok { background: rgba(0,255,157,.08); border: 1px solid rgba(0,255,157,.25); color: var(--accent2); }
+  .result-pill.anomaly { background: rgba(255,69,96,.08); border: 1px solid rgba(255,69,96,.3); color: var(--danger); }
+  .refresh-btn { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--muted); background: transparent; border: 1px solid var(--border); border-radius: 2px; padding: 4px 10px; cursor: pointer; transition: color .15s, border-color .15s; }
+  .refresh-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .spinning { animation: spin .6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty-state { text-align: center; padding: 2rem; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .bottom-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .port-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+  .port-row label { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .port-row input { background: var(--bg3); border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; font-family: var(--mono); font-size: 12px; color: var(--text); width: 90px; outline: none; }
+  .port-save { font-family: var(--mono); font-size: 10px; font-weight: 700; color: var(--accent2); background: transparent; border: 1px solid var(--accent2); border-radius: 2px; padding: 5px 12px; cursor: pointer; }
+  @media(max-width:1000px){ .kpi-grid { grid-template-columns: repeat(3,1fr); } .two-col { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } }
+  @media(max-width:600px){ .kpi-grid { grid-template-columns: 1fr 1fr; } main { padding: 1rem; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><div class="logo-dot"></div>PROD_MONITOR // AI DASHBOARD</div>
+  <div class="header-right">
+    <span class="port-tag" id="portDisplay">API: localhost:8001</span>
+    <span class="live-badge">● LIVE</span>
+  </div>
+</header>
+
+<main>
+  <div class="port-row" style="margin-bottom:1.5rem">
+    <label>API PORT:</label>
+    <input type="text" id="portInput" value="8001" placeholder="8001">
+    <button class="port-save" onclick="savePort()">CONNECT</button>
+    <span id="connStatus" style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-left:8px"></span>
+  </div>
+
+  <div class="section-label">System Overview</div>
+  <div class="kpi-grid">
+    <div class="kpi blue"><div class="kpi-label">Total Logs</div><div class="kpi-value blue" id="kpiTotal">—</div><div class="kpi-sub">all time</div></div>
+    <div class="kpi red"><div class="kpi-label">Anomalies</div><div class="kpi-value red" id="kpiAnomalies">—</div><div class="kpi-sub">detected</div></div>
+    <div class="kpi warn"><div class="kpi-label">Open Alerts</div><div class="kpi-value warn" id="kpiAlerts">—</div><div class="kpi-sub">unresolved</div></div>
+    <div class="kpi green"><div class="kpi-label">Avg Response</div><div class="kpi-value green" id="kpiRT">—</div><div class="kpi-sub">ms</div></div>
+    <div class="kpi purple"><div class="kpi-label">Avg CPU</div><div class="kpi-value purple" id="kpiCPU">—</div><div class="kpi-sub">percent</div></div>
+  </div>
+
+  <div class="section-label">Active Alerts & Analytics</div>
+  <div class="two-col">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Active Alerts</span>
+        <button class="refresh-btn" id="alertRefreshBtn" onclick="loadAlerts()">↻ REFRESH</button>
+      </div>
+      <div id="alertsBody" style="overflow-x:auto"><div class="empty-state">Loading alerts...</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">Severity Breakdown</span></div>
+      <div class="panel-body">
+        <div class="donut-wrap">
+          <svg class="donut-svg" viewBox="0 0 140 140" id="donutSvg">
+            <circle cx="70" cy="70" r="52" fill="none" stroke="#1e2d3d" stroke-width="18"/>
+            <text x="70" y="66" text-anchor="middle" font-family="'Space Mono'" font-size="22" fill="#e2eaf4" font-weight="700" id="donutTotal">0</text>
+            <text x="70" y="82" text-anchor="middle" font-family="'Space Mono'" font-size="9" fill="#4a6280">ALERTS</text>
+          </svg>
+          <div class="sev-list">
+            <div class="sev-row"><span style="color:var(--danger);font-family:var(--mono);font-size:11px">CRITICAL</span><div class="sev-bar-bg"><div class="sev-bar-fill" id="barCRITICAL" style="width:0%;background:var(--danger)"></div></div><span id="cntCRITICAL" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0</span></div>
+            <div class="sev-row"><span style="color:var(--warn);font-family:var(--mono);font-size:11px">HIGH</span><div class="sev-bar-bg"><div class="sev-bar-fill" id="barHIGH" style="width:0%;background:var(--warn)"></div></div><span id="cntHIGH" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0</span></div>
+            <div class="sev-row"><span style="color:var(--purple);font-family:var(--mono);font-size:11px">MEDIUM</span><div class="sev-bar-bg"><div class="sev-bar-fill" id="barMEDIUM" style="width:0%;background:var(--purple)"></div></div><span id="cntMEDIUM" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0</span></div>
+            <div class="sev-row"><span style="color:var(--accent2);font-family:var(--mono);font-size:11px">LOW</span><div class="sev-bar-bg"><div class="sev-bar-fill" id="barLOW" style="width:0%;background:var(--accent2)"></div></div><span id="cntLOW" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-label">Manual Log Injection & Stream</div>
+  <div class="bottom-row">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Inject Log Entry</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">POST /api/v1/logs/ingest</span>
+      </div>
+      <div class="panel-body">
+        <div class="ingest-form">
+          <div class="field"><label>Status Code</label><input type="number" id="fStatus" value="200"></div>
+          <div class="field"><label>Response Time (ms)</label><input type="number" id="fRT" value="120" step="0.1"></div>
+          <div class="field"><label>CPU Usage (%)</label><input type="number" id="fCPU" value="35" step="0.1"></div>
+          <div class="field"><label>Memory Usage (%)</label><input type="number" id="fMem" value="45" step="0.1"></div>
+          <div class="field"><label>Error Count</label><input type="number" id="fErr" value="0"></div>
+          <div class="field"><label>Timestamp (optional)</label><input type="text" id="fTS" placeholder="auto"></div>
+          <div class="result-pill" id="ingestResult"></div>
+          <button class="send-btn" id="sendBtn" onclick="sendLog()">▶ SEND LOG & DETECT ANOMALY</button>
+        </div>
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+          <div style="font-family:var(--mono);font-size:10px;color:var(--muted);margin-bottom:8px;letter-spacing:.1em">QUICK INJECT:</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button onclick="injectPreset(200,120,35,45,0)" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid var(--border);background:transparent;color:var(--accent2);border-radius:2px;cursor:pointer">NORMAL</button>
+            <button onclick="injectPreset(500,950,91,85,8)" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid rgba(255,69,96,.3);background:transparent;color:var(--danger);border-radius:2px;cursor:pointer">CRITICAL</button>
+            <button onclick="injectPreset(503,600,78,70,3)" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid rgba(255,184,0,.3);background:transparent;color:var(--warn);border-radius:2px;cursor:pointer">HIGH LOAD</button>
+            <button onclick="injectPreset(429,520,77,68,2)" style="font-family:var(--mono);font-size:10px;padding:4px 10px;border:1px solid rgba(155,109,255,.3);background:transparent;color:var(--purple);border-radius:2px;cursor:pointer">RATE LIMIT</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Live Log Stream</span>
+        <button class="refresh-btn" onclick="clearStream()">✕ CLEAR</button>
+      </div>
+      <div class="panel-body">
+        <div class="log-stream" id="logStream">
+          <div class="log-line" style="color:var(--muted)"><span class="log-time">--:--:--</span>Waiting for log entries...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+let BASE = 'http://localhost:8001';
+
+function savePort() {
+  const p = document.getElementById('portInput').value.trim();
+  BASE = `http://localhost:${p}`;
+  document.getElementById('portDisplay').textContent = `API: localhost:${p}`;
+  document.getElementById('connStatus').textContent = 'connecting...';
+  loadAll();
+}
+
+function loadAll() { loadStats(); loadAlerts(); }
+
+async function loadStats() {
+  try {
+    const r = await fetch(`${BASE}/api/v1/stats/summary`);
+    const d = await r.json();
+    document.getElementById('kpiTotal').textContent     = d.total ?? 0;
+    document.getElementById('kpiAnomalies').textContent = d.anomalies ?? 0;
+    document.getElementById('kpiAlerts').textContent    = d.open_alerts ?? 0;
+    document.getElementById('kpiRT').textContent        = d.avg_rt ? `${d.avg_rt}` : '—';
+    document.getElementById('kpiCPU').textContent       = d.avg_cpu ? `${d.avg_cpu}%` : '—';
+    document.getElementById('connStatus').textContent   = '● connected';
+    document.getElementById('connStatus').style.color   = 'var(--accent2)';
+  } catch(e) {
+    document.getElementById('connStatus').textContent = '✕ no connection';
+    document.getElementById('connStatus').style.color = 'var(--danger)';
+  }
+}
+
+async function loadAlerts() {
+  const btn = document.getElementById('alertRefreshBtn');
+  btn.classList.add('spinning');
+  try {
+    const r = await fetch(`${BASE}/api/v1/alerts/active`);
+    const d = await r.json();
+    const alerts = d.alerts || [];
+    renderAlertsTable(alerts);
+    renderSeverityChart(alerts);
+  } catch(e) {
+    document.getElementById('alertsBody').innerHTML = '<div class="empty-state">Cannot reach API — check server is running</div>';
+  }
+  btn.classList.remove('spinning');
+}
+
+function renderAlertsTable(alerts) {
+  const body = document.getElementById('alertsBody');
+  if (!alerts.length) { body.innerHTML = '<div class="empty-state">✓ No active alerts — system healthy</div>'; return; }
+  let html = `<table class="alerts-table"><thead><tr><th>#</th><th>Severity</th><th>Status</th><th>Resp. Time</th><th>Message</th><th>Time</th><th></th></tr></thead><tbody>`;
+  alerts.forEach(a => {
+    const time = a.created_at ? a.created_at.toString().slice(11,19) : '—';
+    html += `<tr>
+      <td style="font-family:var(--mono);color:var(--muted)">${a.id}</td>
+      <td><span class="sev-badge sev-${a.severity}">${a.severity}</span></td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${a.status_code ?? '—'}</td>
+      <td style="font-family:var(--mono);color:var(--accent)">${a.response_time_ms ? a.response_time_ms.toFixed(1)+'ms' : '—'}</td>
+      <td style="color:var(--muted);font-size:11px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.message ?? ''}</td>
+      <td style="font-family:var(--mono);font-size:10px;color:var(--muted)">${time}</td>
+      <td><button class="resolve-btn" onclick="resolveAlert(${a.id})">RESOLVE</button></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  body.innerHTML = html;
+}
+
+function renderSeverityChart(alerts) {
+  const counts = { CRITICAL:0, HIGH:0, MEDIUM:0, LOW:0 };
+  alerts.forEach(a => { if(a.severity in counts) counts[a.severity]++; });
+  const total = alerts.length;
+  document.getElementById('donutTotal').textContent = total;
+  ['CRITICAL','HIGH','MEDIUM','LOW'].forEach(s => {
+    const pct = total ? Math.round((counts[s]/total)*100) : 0;
+    document.getElementById(`bar${s}`).style.width = pct + '%';
+    document.getElementById(`cnt${s}`).textContent = counts[s];
+  });
+  drawDonut(counts, total);
+}
+
+function drawDonut(counts, total) {
+  const svg = document.getElementById('donutSvg');
+  svg.querySelectorAll('.arc').forEach(e => e.remove());
+  if (!total) return;
+  const r = 52, cx = 70, cy = 70;
+  const colors = { CRITICAL:'#ff4560', HIGH:'#ffb800', MEDIUM:'#9b6dff', LOW:'#00ff9d' };
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+  ['CRITICAL','HIGH','MEDIUM','LOW'].forEach(s => {
+    const frac = counts[s] / total;
+    if (!frac) return;
+    const dash = frac * circ;
+    const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', r);
+    c.setAttribute('fill','none'); c.setAttribute('stroke', colors[s]);
+    c.setAttribute('stroke-width', 18);
+    c.setAttribute('stroke-dasharray', `${dash} ${circ - dash}`);
+    c.setAttribute('stroke-dashoffset', circ * 0.25 - offset * circ);
+    c.setAttribute('class','arc'); c.style.opacity = '.85';
+    svg.insertBefore(c, svg.querySelector('text'));
+    offset += frac;
+  });
+}
+
+async function resolveAlert(id) {
+  try {
+    await fetch(`${BASE}/api/v1/alerts/${id}/resolve`, { method: 'PUT' });
+    appendLog(`Alert #${id} resolved`, 'ok');
+    loadAlerts(); loadStats();
+  } catch(e) { appendLog(`Failed to resolve alert #${id}`, 'error'); }
+}
+
+async function sendLog() {
+  const btn = document.getElementById('sendBtn');
+  const res = document.getElementById('ingestResult');
+  btn.disabled = true; btn.textContent = '⟳ SENDING...';
+  res.className = 'result-pill';
+  const payload = {
+    status_code:      parseInt(document.getElementById('fStatus').value),
+    response_time_ms: parseFloat(document.getElementById('fRT').value),
+    cpu_usage_pct:    parseFloat(document.getElementById('fCPU').value),
+    memory_usage_pct: parseFloat(document.getElementById('fMem').value),
+    error_count:      parseInt(document.getElementById('fErr').value),
+  };
+  const ts = document.getElementById('fTS').value.trim();
+  if (ts) payload.timestamp = ts;
+  try {
+    const r = await fetch(`${BASE}/api/v1/logs/ingest`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (d.is_anomaly) {
+      res.className = 'result-pill show anomaly';
+      res.innerHTML = `⚠ ANOMALY DETECTED &nbsp;|&nbsp; severity: <strong>${d.severity}</strong> &nbsp;|&nbsp; score: ${d.score} &nbsp;|&nbsp; log_id: ${d.log_id}`;
+      appendLog(`ANOMALY [${d.severity}] RT:${payload.response_time_ms}ms CPU:${payload.cpu_usage_pct}%`, 'error');
+    } else {
+      res.className = 'result-pill show ok';
+      res.innerHTML = `✓ NORMAL &nbsp;|&nbsp; score: ${d.score} &nbsp;|&nbsp; log_id: ${d.log_id}`;
+      appendLog(`OK status:${payload.status_code} RT:${payload.response_time_ms}ms CPU:${payload.cpu_usage_pct}%`, 'ok');
+    }
+    loadStats(); loadAlerts();
+  } catch(e) {
+    res.className = 'result-pill show anomaly';
+    res.innerHTML = `✕ Cannot connect to API — is uvicorn running?`;
+    appendLog('Connection failed', 'error');
+  }
+  btn.disabled = false; btn.textContent = '▶ SEND LOG & DETECT ANOMALY';
+}
+
+function injectPreset(sc, rt, cpu, mem, err) {
+  document.getElementById('fStatus').value = sc;
+  document.getElementById('fRT').value     = rt;
+  document.getElementById('fCPU').value    = cpu;
+  document.getElementById('fMem').value    = mem;
+  document.getElementById('fErr').value    = err;
+  sendLog();
+}
+
+function appendLog(msg, type) {
+  const stream = document.getElementById('logStream');
+  const now = new Date().toTimeString().slice(0,8);
+  const div = document.createElement('div');
+  div.className = `log-line log-${type}`;
+  div.innerHTML = `<span class="log-time">${now}</span>${msg}`;
+  stream.appendChild(div);
+  stream.scrollTop = stream.scrollHeight;
+  while (stream.children.length > 60) stream.removeChild(stream.firstChild);
+}
+
+function clearStream() { document.getElementById('logStream').innerHTML = ''; }
+
+loadAll();
+setInterval(loadAll, 15000);
+</script>
+</body>
+</html>
